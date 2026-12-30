@@ -36,18 +36,22 @@ jobs:
         run: |
           sdkmanager --install \
             "platform-tools" \
-            "platforms;android-37" \
-            "build-tools;36.0.0"
+            "platforms;android-37.0" \
+            "build-tools;37.0.0"
 
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
 
-          if [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
-            echo "::error::Android SDK Platform 37 missing"
+          if [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
+            echo "::error::Android SDK Platform 37.0 missing"
             exit 1
           fi
 
-          if [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
-            echo "::error::Android Build Tools 36.0.0 missing"
+          if [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK_ROOT/platforms/android-37"
+          fi
+
+          if [ ! -d "$SDK_ROOT/build-tools/37.0.0" ]; then
+            echo "::error::Android Build Tools 37.0.0 missing"
             exit 1
           fi
 
