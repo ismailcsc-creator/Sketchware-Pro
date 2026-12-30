@@ -52,10 +52,9 @@ jobs:
           if [ -z "$FIREBASE_JSON" ]; then
             echo "::error::Missing GOOGLE_SERVICES_JSON secret"
             exit 1
-          fi
+          f
 
-          mkdir -p app
-          printf '%s' "$FIREBASE_JSON" > app/google-services.json
+          mkdir -p app          printf '%s' "$FIREBASE_JSON" > app/google-services.json
 
           python3 -c "import json; json.load(open('app/google-services.json'))"
 
