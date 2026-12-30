@@ -2,6 +2,9 @@ package com.besome.sketch.tools;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -9,7 +12,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -20,30 +22,43 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
-
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
-
 import com.android.apksig.ApkVerifier;
 
 import mod.alucard.tn.apksigner.ApkSigningEngine;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.security.MessageDigest;
+import java.security.cert.X509Certificate;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
 
     private static final int PICK_APK = 101;
     private static final int PICK_KEYSTORE = 102;
+    private static final int SAVE_SIGNED_APK = 103;
+    private static final int SHARE_SIGNED_APK = 104;
+
+    private static final String HISTORY_PREFS = "apk_signing_history";
+    private static final String HISTORY_KEY = "history";
 
     private File selectedApk;
     private File selectedKeystore;
     private File lastOutputApk;
+    private File pendingExportFile;
+
+    private boolean busy = false;
 
     private TextView apkPathText;
     private TextView keystorePathText;
     private TextView logText;
+    private TextView historyText;
 
     private EditText aliasInput;
     private EditText storePasswordInput;
@@ -57,22 +72,25 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
     private Button signButton;
     private Button verifyButton;
 
-    private int backgroundColor = Color.rgb(15, 17, 32);
-    private int cardColor = Color.rgb(29, 32, 53);
-    private int accentColor = Color.rgb(145, 75, 255);
-    private int primaryText = Color.WHITE;
-    private int secondaryText = Color.rgb(174, 180, 205);
+    private final int backgroundColor = Color.rgb(15, 17, 32);
+    private final int cardColor = Color.rgb(29, 32, 53);
+    private final int accentColor = Color.rgb(145, 75, 255);
+    private final int primaryText = Color.WHITE;
+    private final int secondaryText = Color.rgb(174, 180, 205);
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         buildScreen();
+        loadHistory();
+
         appendLog("Advanced APK Signing ready.");
         appendLog("Select an APK and a compatible keystore to begin.");
     }
 
     private void buildScreen() {
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(backgroundColor);
@@ -89,19 +107,31 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         back.setOnClickListener(v -> finish());
         root.addView(back);
 
-        TextView heading = text("Advanced APK Signing", 25, primaryText, true);
+        TextView heading = text(
+                "Advanced APK Signing",
+                25,
+                primaryText,
+                true
+        );
         root.addView(heading);
 
         TextView subtitle = text(
-                "Sign and verify APK files using Android APK Signature Schemes.",
-                13, secondaryText, false
+                "Sign, verify and inspect Android APK files.",
+                13,
+                secondaryText,
+                false
         );
         subtitle.setPadding(0, dp(7), 0, dp(18));
         root.addView(subtitle);
 
         LinearLayout apkCard = card(root, "1. Select APK");
 
-        apkPathText = text("No APK selected", 12, secondaryText, false);
+        apkPathText = text(
+                "No APK selected",
+                12,
+                secondaryText,
+                false
+        );
         apkPathText.setPadding(0, dp(8), 0, dp(10));
         apkCard.addView(apkPathText);
 
@@ -109,9 +139,18 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         apkButton.setOnClickListener(v -> pickFile(PICK_APK));
         apkCard.addView(apkButton);
 
+        Button infoButton = button("INSPECT APK INFORMATION");
+        addButton(apkCard, infoButton);
+        infoButton.setOnClickListener(v -> inspectApk());
+
         LinearLayout keyCard = card(root, "2. Keystore");
 
-        keystorePathText = text("No keystore selected", 12, secondaryText, false);
+        keystorePathText = text(
+                "No keystore selected",
+                12,
+                secondaryText,
+                false
+        );
         keystorePathText.setPadding(0, dp(8), 0, dp(10));
         keyCard.addView(keystorePathText);
 
@@ -149,8 +188,10 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         schemeCard.addView(v4Check);
 
         TextView warning = text(
-                "V4 creates an additional .idsig file. V4 requires a compatible APK signature configuration.",
-                12, secondaryText, false
+                "V4 creates an additional .idsig file. At least one of V1, V2 or V3 must be enabled.",
+                12,
+                secondaryText,
+                false
         );
         warning.setPadding(0, dp(10), 0, 0);
         schemeCard.addView(warning);
@@ -163,11 +204,30 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
 
         verifyButton = button("VERIFY APK");
         verifyButton.setOnClickListener(v -> startVerification());
-        LinearLayout.LayoutParams verifyParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
+        addButton(actionCard, verifyButton);
+
+        Button saveButton = button("SAVE SIGNED APK");
+        saveButton.setOnClickListener(v -> exportSignedApk(false));
+        addButton(actionCard, saveButton);
+
+        Button shareButton = button("SHARE SIGNED APK");
+        shareButton.setOnClickListener(v -> exportSignedApk(true));
+        addButton(actionCard, shareButton);
+
+        LinearLayout historyCard = card(root, "5. Signing history");
+
+        historyText = text(
+                "No signing history yet.",
+                12,
+                secondaryText,
+                false
         );
-        verifyParams.topMargin = dp(10);
-        actionCard.addView(verifyButton, verifyParams);
+        historyText.setTextIsSelectable(true);
+        historyCard.addView(historyText);
+
+        Button clearHistoryButton = button("CLEAR HISTORY");
+        clearHistoryButton.setOnClickListener(v -> clearHistory());
+        addButton(historyCard, clearHistoryButton);
 
         LinearLayout logCard = card(root, "Operation log");
 
@@ -178,23 +238,39 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         logCard.addView(logText);
 
         TextView outputInfo = text(
-                "Output location: Android/data/<app>/files/Download",
-                11, secondaryText, false
+                "Temporary signed APK files are stored in the app-specific Downloads directory. Use SAVE SIGNED APK to export them.",
+                11,
+                secondaryText,
+                false
         );
         outputInfo.setPadding(0, dp(12), 0, 0);
         root.addView(outputInfo);
     }
 
+    private void addButton(LinearLayout parent, Button button) {
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        dp(48)
+                );
+
+        params.topMargin = dp(10);
+        parent.addView(button, params);
+    }
+
     private LinearLayout card(LinearLayout parent, String title) {
+
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setPadding(dp(14), dp(14), dp(14), dp(14));
         container.setBackground(roundRect(cardColor, 16));
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+
         params.bottomMargin = dp(14);
         parent.addView(container, params);
 
@@ -204,18 +280,26 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         return container;
     }
 
-    private TextView text(String value, int size, int color, boolean bold) {
+    private TextView text(
+            String value,
+            int size,
+            int color,
+            boolean bold
+    ) {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
+
         if (bold) {
             view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         }
+
         return view;
     }
 
     private EditText editText(String hint) {
+
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setTextSize(14);
@@ -225,15 +309,20 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         input.setPadding(dp(12), dp(8), dp(12), dp(8));
         input.setBackground(roundRect(Color.rgb(12, 15, 29), 10));
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
-        );
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        dp(48)
+                );
+
         params.topMargin = dp(9);
         input.setLayoutParams(params);
+
         return input;
     }
 
     private CheckBox checkBox(String label, boolean checked) {
+
         CheckBox box = new CheckBox(this);
         box.setText(label);
         box.setTextSize(13);
@@ -242,10 +331,12 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
                 android.content.res.ColorStateList.valueOf(accentColor)
         );
         box.setChecked(checked);
+
         return box;
     }
 
     private Button button(String label) {
+
         Button button = new Button(this);
         button.setText(label);
         button.setTextSize(13);
@@ -254,25 +345,34 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setBackground(roundRect(accentColor, 12));
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)
-        );
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        dp(48)
+                );
+
         button.setLayoutParams(params);
+
         return button;
     }
 
     private GradientDrawable roundRect(int color, int radius) {
+
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
         drawable.setCornerRadius(dp(radius));
+
         return drawable;
     }
 
     private int dp(float value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+        return (int) (
+                value * getResources().getDisplayMetrics().density + 0.5f
+        );
     }
 
     private void pickFile(int requestCode) {
+
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -285,10 +385,80 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    protected void onActivityResult(
+            int requestCode,
+            int resultCode,
+            Intent data
+    ) {
         super.onActivityResult(requestCode, resultCode, data);
 
-        if (resultCode != Activity.RESULT_OK || data == null ||
+        if (requestCode == SAVE_SIGNED_APK ||
+                requestCode == SHARE_SIGNED_APK) {
+
+            if (resultCode != Activity.RESULT_OK ||
+                    data == null ||
+                    data.getData() == null) {
+
+                appendLog("APK export cancelled.");
+                pendingExportFile = null;
+                return;
+            }
+
+            Uri destination = data.getData();
+
+            try {
+                exportFile(destination);
+
+                if (requestCode == SAVE_SIGNED_APK) {
+                    appendLog("SUCCESS: APK saved.");
+                    appendLog("Destination: " + destination);
+                    addHistory("APK exported: " + pendingExportFile.getName());
+
+                } else {
+                    appendLog("APK exported. Opening share menu...");
+
+                    Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                    shareIntent.setType(
+                            "application/vnd.android.package-archive"
+                    );
+
+                    shareIntent.putExtra(
+                            Intent.EXTRA_STREAM,
+                            destination
+                    );
+
+                    shareIntent.setClipData(
+                            android.content.ClipData.newUri(
+                                    getContentResolver(),
+                                    "Signed APK",
+                                    destination
+                            )
+                    );
+
+                    shareIntent.addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    );
+
+                    startActivity(Intent.createChooser(
+                            shareIntent,
+                            "Share signed APK"
+                    ));
+
+                    addHistory("APK shared: " + pendingExportFile.getName());
+                }
+
+            } catch (Exception e) {
+                appendLog("APK export failed: " + e.getMessage());
+
+            } finally {
+                pendingExportFile = null;
+            }
+
+            return;
+        }
+
+        if (resultCode != Activity.RESULT_OK ||
+                data == null ||
                 data.getData() == null) {
             return;
         }
@@ -297,13 +467,28 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
 
         try {
             if (requestCode == PICK_APK) {
-                selectedApk = copyToCache(uri, "selected-input.apk");
+
+                selectedApk = copyToCache(
+                        uri,
+                        "selected-input.apk"
+                );
+
+                lastOutputApk = null;
+
                 apkPathText.setText(selectedApk.getAbsolutePath());
                 appendLog("APK selected: " + selectedApk.getName());
 
             } else if (requestCode == PICK_KEYSTORE) {
-                selectedKeystore = copyToCache(uri, "selected-keystore");
-                keystorePathText.setText(selectedKeystore.getAbsolutePath());
+
+                selectedKeystore = copyToCache(
+                        uri,
+                        "selected-keystore"
+                );
+
+                keystorePathText.setText(
+                        selectedKeystore.getAbsolutePath()
+                );
+
                 appendLog("Keystore selected.");
             }
 
@@ -313,18 +498,29 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
     }
 
     private File copyToCache(Uri uri, String filename) throws Exception {
+
         File directory = new File(getCacheDir(), "apk_signing");
+
         if (!directory.exists() && !directory.mkdirs()) {
-            throw new IllegalStateException("Cannot create cache directory.");
+            throw new IllegalStateException(
+                    "Cannot create cache directory."
+            );
         }
 
         File destination = new File(directory, filename);
 
-        try (InputStream input = getContentResolver().openInputStream(uri);
-             FileOutputStream output = new FileOutputStream(destination)) {
+        try (
+                InputStream input =
+                        getContentResolver().openInputStream(uri);
+
+                FileOutputStream output =
+                        new FileOutputStream(destination)
+        ) {
 
             if (input == null) {
-                throw new IllegalStateException("Cannot read selected file.");
+                throw new IllegalStateException(
+                        "Cannot read selected file."
+                );
             }
 
             byte[] buffer = new byte[8192];
@@ -333,6 +529,7 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
             while ((count = input.read(buffer)) != -1) {
                 output.write(buffer, 0, count);
             }
+
             output.flush();
         }
 
@@ -344,12 +541,16 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
     }
 
     private void startSigning() {
+
+        if (busy) return;
+
         if (selectedApk == null || !selectedApk.isFile()) {
             appendLog("ERROR: Select an APK first.");
             return;
         }
 
-        if (selectedKeystore == null || !selectedKeystore.isFile()) {
+        if (selectedKeystore == null ||
+                !selectedKeystore.isFile()) {
             appendLog("ERROR: Select a keystore first.");
             return;
         }
@@ -358,15 +559,22 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         final File inputKeystore = selectedKeystore;
 
         final String alias = aliasInput.getText().toString().trim();
-        final String storePassword = storePasswordInput.getText().toString();
-        final String keyPassword = keyPasswordInput.getText().toString();
+        final String storePassword =
+                storePasswordInput.getText().toString();
+        final String keyPassword =
+                keyPasswordInput.getText().toString();
 
-        if (alias.isEmpty() || storePassword.isEmpty() || keyPassword.isEmpty()) {
+        if (alias.isEmpty() ||
+                storePassword.isEmpty() ||
+                keyPassword.isEmpty()) {
+
             appendLog("ERROR: Enter alias and both passwords.");
             return;
         }
 
-        final ApkSigningEngine.Options options = new ApkSigningEngine.Options();
+        final ApkSigningEngine.Options options =
+                new ApkSigningEngine.Options();
+
         options.v1 = v1Check.isChecked();
         options.v2 = v2Check.isChecked();
         options.v3 = v3Check.isChecked();
@@ -377,41 +585,55 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
             return;
         }
 
-        File outputDirectory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        File outputDirectory =
+                getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+
         if (outputDirectory == null) {
             appendLog("ERROR: Download output directory unavailable.");
             return;
         }
 
-        if (!outputDirectory.exists() && !outputDirectory.mkdirs()) {
+        if (!outputDirectory.exists() &&
+                !outputDirectory.mkdirs()) {
+
             appendLog("ERROR: Cannot create output directory.");
             return;
         }
 
         String originalName = inputApk.getName();
-        String baseName = originalName.toLowerCase(Locale.ROOT).endsWith(".apk")
+
+        String baseName =
+                originalName.toLowerCase(Locale.ROOT).endsWith(".apk")
                 ? originalName.substring(0, originalName.length() - 4)
                 : originalName;
 
         String timestamp = new SimpleDateFormat(
-                "yyyyMMdd_HHmmss", Locale.US
+                "yyyyMMdd_HHmmss",
+                Locale.US
         ).format(new Date());
 
         final File outputApk = new File(
-                outputDirectory, baseName + "-signed-" + timestamp + ".apk"
+                outputDirectory,
+                baseName + "-signed-" + timestamp + ".apk"
         );
 
         final File idsigFile = new File(
-                outputDirectory, baseName + "-signed-" + timestamp + ".idsig"
+                outputDirectory,
+                baseName + "-signed-" + timestamp + ".idsig"
         );
 
-        final String idsigPath = options.v4 ? idsigFile.getAbsolutePath() : null;
+        final String idsigPath = options.v4
+                ? idsigFile.getAbsolutePath()
+                : null;
 
         setBusy(true);
         appendLog("Preparing signing operation...");
+        appendLog("Loading keystore...");
 
         new Thread(() -> {
+
             try {
+
                 ApkSigningEngine.sign(
                         inputApk.getAbsolutePath(),
                         outputApk.getAbsolutePath(),
@@ -421,31 +643,54 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
                         alias,
                         keyPassword,
                         options,
-                        message -> runOnUiThread(() -> appendLog(message))
+                        message -> runOnUiThread(
+                                () -> appendLog(message)
+                        )
                 );
 
+                if (!outputApk.isFile() ||
+                        outputApk.length() == 0) {
+                    throw new IllegalStateException(
+                            "Signing finished but output APK is missing."
+                    );
+                }
+
                 runOnUiThread(() -> {
+
                     lastOutputApk = outputApk;
+
                     appendLog("SUCCESS: Signed APK created.");
                     appendLog(outputApk.getAbsolutePath());
+
                     if (options.v4) {
                         appendLog("IDSIG: " + idsigFile.getAbsolutePath());
                     }
+
+                    addHistory("Signed: " + outputApk.getName());
+
                     setBusy(false);
                 });
 
             } catch (Exception e) {
+
                 runOnUiThread(() -> {
                     appendLog("SIGNING FAILED: " + e.getMessage());
                     setBusy(false);
                 });
+
             }
+
         }, "AdvancedApkSigning").start();
     }
 
     private void startVerification() {
-        final File target = lastOutputApk != null && lastOutputApk.isFile()
-                ? lastOutputApk : selectedApk;
+
+        if (busy) return;
+
+        final File target =
+                lastOutputApk != null && lastOutputApk.isFile()
+                ? lastOutputApk
+                : selectedApk;
 
         if (target == null || !target.isFile()) {
             appendLog("ERROR: Select an APK to verify.");
@@ -453,48 +698,372 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         }
 
         File possibleIdsig = new File(
-                target.getAbsolutePath().replaceFirst("(?i)\\.apk$", ".idsig")
+                target.getAbsolutePath().replaceFirst(
+                        "(?i)\\.apk$",
+                        ".idsig"
+                )
         );
 
         final String idsigPath = possibleIdsig.isFile()
-                ? possibleIdsig.getAbsolutePath() : null;
+                ? possibleIdsig.getAbsolutePath()
+                : null;
 
         setBusy(true);
+
         appendLog("Starting verification: " + target.getName());
 
         new Thread(() -> {
+
             try {
-                ApkVerifier.Result result = ApkSigningEngine.verify(
-                        target.getAbsolutePath(),
-                        idsigPath,
-                        message -> runOnUiThread(() -> appendLog(message))
-                );
+
+                ApkVerifier.Result result =
+                        ApkSigningEngine.verify(
+                                target.getAbsolutePath(),
+                                idsigPath,
+                                message -> runOnUiThread(
+                                        () -> appendLog(message)
+                                )
+                        );
+
+                final boolean verified = result.isVerified();
 
                 runOnUiThread(() -> {
-                    appendLog(result.isVerified()
-                            ? "SUCCESS: APK verification PASSED."
-                            : "WARNING: APK verification FAILED.");
+
+                    if (verified) {
+                        appendLog("SUCCESS: APK verification PASSED.");
+                        addHistory("Verified: " + target.getName());
+                    } else {
+                        appendLog("WARNING: APK verification FAILED.");
+                        addHistory("Verification failed: " + target.getName());
+                    }
+
                     setBusy(false);
                 });
 
+                if (verified) {
+                    logCertificateFingerprints(result);
+                }
+
             } catch (Exception e) {
+
                 runOnUiThread(() -> {
                     appendLog("VERIFICATION FAILED: " + e.getMessage());
                     setBusy(false);
                 });
+
             }
+
         }, "AdvancedApkVerification").start();
     }
 
-    private void setBusy(boolean busy) {
-        signButton.setEnabled(!busy);
-        verifyButton.setEnabled(!busy);
-        signButton.setAlpha(busy ? 0.55f : 1f);
-        verifyButton.setAlpha(busy ? 0.55f : 1f);
-        signButton.setText(busy ? "PLEASE WAIT..." : "SIGN APK");
+    private void logCertificateFingerprints(
+            ApkVerifier.Result result
+    ) {
+
+        try {
+
+            List<X509Certificate> certificates =
+                    result.getSignerCertificates();
+
+            if (certificates == null || certificates.isEmpty()) {
+                runOnUiThread(() ->
+                        appendLog("No signer certificate available.")
+                );
+                return;
+            }
+
+            for (int i = 0; i < certificates.size(); i++) {
+
+                final X509Certificate certificate = certificates.get(i);
+
+                final String sha256 = fingerprint(
+                        certificate,
+                        "SHA-256"
+                );
+
+                final String sha1 = fingerprint(
+                        certificate,
+                        "SHA-1"
+                );
+
+                runOnUiThread(() -> {
+                    appendLog("Certificate SHA-256: " + sha256);
+                    appendLog("Certificate SHA-1: " + sha1);
+                });
+            }
+
+        } catch (Exception e) {
+
+            runOnUiThread(() ->
+                    appendLog("Fingerprint error: " + e.getMessage())
+            );
+        }
+    }
+
+    private String fingerprint(
+            X509Certificate certificate,
+            String algorithm
+    ) throws Exception {
+
+        MessageDigest digest = MessageDigest.getInstance(algorithm);
+        byte[] bytes = digest.digest(certificate.getEncoded());
+
+        StringBuilder result = new StringBuilder();
+
+        for (byte value : bytes) {
+
+            if (result.length() > 0) {
+                result.append(":");
+            }
+
+            result.append(
+                    String.format(
+                            Locale.US,
+                            "%02X",
+                            value & 0xff
+                    )
+            );
+        }
+
+        return result.toString();
+    }
+
+    private void inspectApk() {
+
+        if (selectedApk == null || !selectedApk.isFile()) {
+            appendLog("ERROR: Select an APK first.");
+            return;
+        }
+
+        try {
+
+            PackageManager pm = getPackageManager();
+
+            PackageInfo info = pm.getPackageArchiveInfo(
+                    selectedApk.getAbsolutePath(),
+                    PackageManager.GET_META_DATA
+            );
+
+            if (info == null) {
+                appendLog("ERROR: Cannot read APK package information.");
+                return;
+            }
+
+            appendLog("========== APK INFORMATION ==========");
+            appendLog("File: " + selectedApk.getName());
+            appendLog("Size: " + formatSize(selectedApk.length()));
+            appendLog("Package: " + info.packageName);
+            appendLog("Version name: " + info.versionName);
+            appendLog("Version code: " + info.versionCode);
+
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                appendLog(
+                        "Long version code: " + info.getLongVersionCode()
+                );
+            }
+
+            if (info.applicationInfo != null) {
+                appendLog(
+                        "Target SDK: " +
+                        info.applicationInfo.targetSdkVersion
+                );
+
+                if (android.os.Build.VERSION.SDK_INT >= 24) {
+                    appendLog(
+                            "Minimum SDK: " +
+                            info.applicationInfo.minSdkVersion
+                    );
+                }
+            }
+
+            appendLog("====================================");
+
+        } catch (Exception e) {
+            appendLog("APK inspection failed: " + e.getMessage());
+        }
+    }
+
+    private String formatSize(long bytes) {
+
+        if (bytes < 1024) {
+            return bytes + " B";
+        }
+
+        if (bytes < 1024 * 1024) {
+            return String.format(
+                    Locale.US,
+                    "%.2f KB",
+                    bytes / 1024.0
+            );
+        }
+
+        return String.format(
+                Locale.US,
+                "%.2f MB",
+                bytes / (1024.0 * 1024.0)
+        );
+    }
+
+    private void exportSignedApk(boolean share) {
+
+        if (busy) return;
+
+        if (lastOutputApk == null ||
+                !lastOutputApk.isFile()) {
+
+            appendLog("ERROR: Sign an APK first.");
+            return;
+        }
+
+        pendingExportFile = lastOutputApk;
+
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/vnd.android.package-archive");
+
+        intent.putExtra(
+                Intent.EXTRA_TITLE,
+                pendingExportFile.getName()
+        );
+
+        try {
+
+            startActivityForResult(
+                    intent,
+                    share ? SHARE_SIGNED_APK : SAVE_SIGNED_APK
+            );
+
+        } catch (Exception e) {
+
+            pendingExportFile = null;
+            appendLog("Unable to open export picker: " + e.getMessage());
+        }
+    }
+
+    private void exportFile(Uri destination) throws Exception {
+
+        if (pendingExportFile == null ||
+                !pendingExportFile.isFile()) {
+
+            throw new IllegalStateException(
+                    "Signed APK is unavailable."
+            );
+        }
+
+        try (
+                InputStream input =
+                        new FileInputStream(pendingExportFile);
+
+                OutputStream output =
+                        getContentResolver().openOutputStream(
+                                destination,
+                                "wt"
+                        )
+        ) {
+
+            if (output == null) {
+                throw new IllegalStateException(
+                        "Cannot open destination."
+                );
+            }
+
+            byte[] buffer = new byte[8192];
+            int count;
+
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+
+            output.flush();
+        }
+    }
+
+    private void addHistory(String entry) {
+
+        SharedPreferences preferences =
+                getSharedPreferences(HISTORY_PREFS, MODE_PRIVATE);
+
+        String oldHistory = preferences.getString(
+                HISTORY_KEY,
+                ""
+        );
+
+        String timestamp = new SimpleDateFormat(
+                "dd-MM-yyyy HH:mm:ss",
+                Locale.getDefault()
+        ).format(new Date());
+
+        String newHistory =
+                timestamp + " | " + entry + "\n" + oldHistory;
+
+        String[] lines = newHistory.split("\n");
+
+        StringBuilder limited = new StringBuilder();
+
+        for (int i = 0; i < lines.length && i < 30; i++) {
+            if (!lines[i].trim().isEmpty()) {
+                limited.append(lines[i]).append("\n");
+            }
+        }
+
+        preferences.edit()
+                .putString(HISTORY_KEY, limited.toString())
+                .apply();
+
+        loadHistory();
+    }
+
+    private void loadHistory() {
+
+        if (historyText == null) return;
+
+        SharedPreferences preferences =
+                getSharedPreferences(HISTORY_PREFS, MODE_PRIVATE);
+
+        String history = preferences.getString(
+                HISTORY_KEY,
+                ""
+        );
+
+        historyText.setText(
+                history.isEmpty()
+                ? "No signing history yet."
+                : history
+        );
+    }
+
+    private void clearHistory() {
+
+        getSharedPreferences(HISTORY_PREFS, MODE_PRIVATE)
+                .edit()
+                .remove(HISTORY_KEY)
+                .apply();
+
+        loadHistory();
+        appendLog("Signing history cleared.");
+    }
+
+    private void setBusy(boolean value) {
+
+        busy = value;
+
+        if (signButton == null || verifyButton == null) {
+            return;
+        }
+
+        signButton.setEnabled(!value);
+        verifyButton.setEnabled(!value);
+
+        signButton.setAlpha(value ? 0.55f : 1f);
+        verifyButton.setAlpha(value ? 0.55f : 1f);
+
+        signButton.setText(
+                value ? "PLEASE WAIT..." : "SIGN APK"
+        );
     }
 
     private void appendLog(String message) {
+
         if (logText == null) {
             return;
         }
@@ -502,11 +1071,15 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         logText.append(message + "\n");
 
         if (logText.getParent() instanceof View) {
+
             ((View) logText.getParent()).post(() -> {
+
                 if (logText.getLayout() != null) {
-                    int scrollAmount = logText.getLayout().getLineTop(
-                            logText.getLineCount()
-                    ) - logText.getHeight();
+
+                    int scrollAmount =
+                            logText.getLayout().getLineTop(
+                                    logText.getLineCount()
+                            ) - logText.getHeight();
 
                     if (scrollAmount > 0) {
                         logText.scrollTo(0, scrollAmount);
