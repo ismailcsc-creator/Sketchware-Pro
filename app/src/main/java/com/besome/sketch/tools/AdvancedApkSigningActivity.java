@@ -64,7 +64,7 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
     private int secondaryText = Color.rgb(174, 180, 205);
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         buildScreen();
