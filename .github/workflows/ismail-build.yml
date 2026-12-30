@@ -36,18 +36,19 @@ jobs:
         run: |
           sdkmanager --install \
             "platform-tools" \
-            "platforms;android-37.0" \
+            "platforms;android-37" \
             "build-tools;36.0.0"
 
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
 
-          if [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
-            echo "::error::Android SDK 37.0 missing"
+          if [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+            echo "::error::Android SDK Platform 37 missing"
             exit 1
           fi
 
-          if [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
-            ln -s android-37.0 "$SDK_ROOT/platforms/android-37"
+          if [ ! -d "$SDK_ROOT/build-tools/36.0.0" ]; then
+            echo "::error::Android Build Tools 36.0.0 missing"
+            exit 1
           fi
 
           echo "Android SDK installation verified."
@@ -75,6 +76,11 @@ jobs:
         run: |
           java -version
           ./gradlew --version
+
+      - name: Compile Debug Java
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:compileDebugJavaWithJavac --no-daemon --stacktrace
 
       - name: Build release APK
         env:
