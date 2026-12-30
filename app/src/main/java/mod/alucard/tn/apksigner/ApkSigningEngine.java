@@ -1,13 +1,13 @@
 package mod.alucard.tn.apksigner;
 
+import kellinwood.security.zipsigner.optional.KeyStoreFileManager;
+
 import com.android.apksig.ApkVerifier;
 import com.android.apksig.ApkSigner.SignerConfig;
 import com.android.apksig.KeyConfig;
 import com.android.apksig.SigningCertificateLineage;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStream;
 import java.security.Key;
 import java.security.KeyStore;
 import java.security.PrivateKey;
@@ -105,11 +105,10 @@ public final class ApkSigningEngine {
 
         log(callback, "Loading keystore...");
 
-        KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
-
-        try (InputStream input = new FileInputStream(keystorePath)) {
-            keyStore.load(input, keystorePassword.toCharArray());
-        }
+        KeyStore keyStore = KeyStoreFileManager.loadKeyStore(
+                keystorePath,
+                keystorePassword.toCharArray()
+        );
 
         Key key = keyStore.getKey(alias, keyPassword.toCharArray());
 

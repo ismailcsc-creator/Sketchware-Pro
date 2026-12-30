@@ -19,6 +19,10 @@
         android:id="@+id/create_release_keystore"
         android:icon="@drawable/ic_mtrl_key"
         android:title="@string/common_word_create_keystore" />
+    <item
+        android:id="@+id/advanced_apk_signing"
+        android:icon="@drawable/ic_mtrl_key"
+        android:title="@string/advanced_apk_signing" />
 
     <item
         android:id="@+id/app_settings"
