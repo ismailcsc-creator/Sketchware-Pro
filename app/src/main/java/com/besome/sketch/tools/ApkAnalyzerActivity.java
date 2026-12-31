@@ -127,7 +127,7 @@ public class ApkAnalyzerActivity extends BaseAppCompatActivity {
         button.setInsetBottom(0);
 
         int primaryColor = resolveThemeColor(
-                com.google.android.material.R.attr.colorPrimary, 0xFF6750A4);
+                pro.sketchware.R.attr.colorPrimary, 0xFF6750A4);
         int onPrimary = resolveThemeColor(
                 com.google.android.material.R.attr.colorOnPrimary, 0xFFFFFFFF);
         int surface = resolveThemeColor(
@@ -198,7 +198,7 @@ public class ApkAnalyzerActivity extends BaseAppCompatActivity {
         title.setTextSize(16);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setTextColor(resolveThemeColor(
-                com.google.android.material.R.attr.colorPrimary, 0xFFBBA0FF));
+                pro.sketchware.R.attr.colorPrimary, 0xFFBBA0FF));
         content.addView(title);
 
         TextView details = new TextView(this);
