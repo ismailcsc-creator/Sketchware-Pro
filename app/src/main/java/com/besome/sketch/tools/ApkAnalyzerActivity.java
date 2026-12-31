@@ -42,7 +42,7 @@ public class ApkAnalyzerActivity extends BaseAppCompatActivity {
     private String report = "";
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         LinearLayout root = new LinearLayout(this);
