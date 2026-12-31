@@ -83,6 +83,7 @@
     <string name="common_word_app_information">App information</string>
     <string name="common_word_create_keystore">Create keystore</string>
     <string name="advanced_apk_signing">Advanced APK Signing</string>
+    <string name="apk_analyzer">APK Analyzer</string>
     <string name="common_word_apps">Apps</string>
     <string name="common_word_related_links">Related links</string>
     <string name="common_word_style_name">Style name</string>

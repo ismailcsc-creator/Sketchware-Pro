@@ -23,6 +23,10 @@
         android:id="@+id/advanced_apk_signing"
         android:icon="@drawable/ic_mtrl_key"
         android:title="@string/advanced_apk_signing" />
+    <item
+        android:id="@+id/apk_analyzer"
+        android:icon="@drawable/ic_mtrl_apk_document"
+        android:title="@string/apk_analyzer" />
 
     <item
         android:id="@+id/app_settings"
