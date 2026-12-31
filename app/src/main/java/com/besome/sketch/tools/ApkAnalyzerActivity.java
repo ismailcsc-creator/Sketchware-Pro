@@ -1,6 +1,9 @@
 package com.besome.sketch.tools;
 
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.util.TypedValue;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -9,7 +12,6 @@ import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -18,6 +20,8 @@ import android.widget.Toast;
 import androidx.appcompat.widget.Toolbar;
 
 import com.besome.sketch.lib.base.BaseAppCompatActivity;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -36,8 +40,8 @@ public class ApkAnalyzerActivity extends BaseAppCompatActivity {
     private static final int REQUEST_APK = 4101;
     private static final int REQUEST_REPORT = 4102;
 
-    private TextView resultView;
-    private Button exportButton;
+    private LinearLayout reportContainer;
+    private MaterialButton exportButton;
 
     private String report = "";
 
@@ -47,12 +51,12 @@ public class ApkAnalyzerActivity extends BaseAppCompatActivity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(resolveThemeColor(
+                com.google.android.material.R.attr.colorSurface, 0xFF101014));
 
         Toolbar toolbar = (Toolbar) getLayoutInflater()
                 .inflate(R.layout.toolbar, root, false);
-
         root.addView(toolbar);
-
         setSupportActionBar(toolbar);
 
         if (getSupportActionBar() != null) {
@@ -68,40 +72,153 @@ public class ApkAnalyzerActivity extends BaseAppCompatActivity {
         actions.setOrientation(LinearLayout.VERTICAL);
         actions.setPadding(dp(16), dp(12), dp(16), dp(8));
 
-        Button selectButton = new Button(this);
-        selectButton.setText("Select APK");
-        actions.addView(selectButton);
+        MaterialButton selectButton = createActionButton("Select APK", true);
+        actions.addView(selectButton, new LinearLayout.LayoutParams(
+                -1, dp(50)));
 
-        exportButton = new Button(this);
-        exportButton.setText("Export TXT Report");
+        exportButton = createActionButton("Export TXT Report", false);
         exportButton.setEnabled(false);
-        actions.addView(exportButton);
-
+        LinearLayout.LayoutParams exportParams =
+                new LinearLayout.LayoutParams(-1, dp(50));
+        exportParams.topMargin = dp(10);
+        actions.addView(exportButton, exportParams);
         root.addView(actions);
 
         ScrollView scrollView = new ScrollView(this);
+        scrollView.setFillViewport(true);
 
-        resultView = new TextView(this);
-        resultView.setTextSize(14);
-        resultView.setTextIsSelectable(true);
-        resultView.setPadding(dp(16), dp(12), dp(16), dp(24));
-        resultView.setText("Select an APK file to inspect its information.");
+        reportContainer = new LinearLayout(this);
+        reportContainer.setOrientation(LinearLayout.VERTICAL);
+        reportContainer.setPadding(dp(16), dp(8), dp(16), dp(24));
+        scrollView.addView(reportContainer);
 
-        scrollView.addView(resultView);
-
-        root.addView(
-                scrollView,
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        0,
-                        1
-                )
-        );
+        root.addView(scrollView, new LinearLayout.LayoutParams(
+                -1, 0, 1));
 
         setContentView(root);
+        showMessage("Select an APK file to inspect its information.");
 
         selectButton.setOnClickListener(v -> selectApk());
         exportButton.setOnClickListener(v -> exportReport());
+    }
+
+    private int resolveThemeColor(int attribute, int fallback) {
+        TypedValue value = new TypedValue();
+        if (getTheme().resolveAttribute(attribute, value, true)) {
+            if (value.resourceId != 0) {
+                try {
+                    return androidx.core.content.ContextCompat.getColor(
+                            this, value.resourceId);
+                } catch (Exception ignored) {
+                }
+            }
+            return value.data;
+        }
+        return fallback;
+    }
+
+    private MaterialButton createActionButton(String label, boolean primary) {
+        MaterialButton button = new MaterialButton(this);
+        button.setText(label);
+        button.setTextSize(14);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setCornerRadius(dp(16));
+        button.setInsetTop(0);
+        button.setInsetBottom(0);
+
+        int primaryColor = resolveThemeColor(
+                com.google.android.material.R.attr.colorPrimary, 0xFF6750A4);
+        int onPrimary = resolveThemeColor(
+                com.google.android.material.R.attr.colorOnPrimary, 0xFFFFFFFF);
+        int surface = resolveThemeColor(
+                com.google.android.material.R.attr.colorSurface, 0xFF202027);
+        int outline = resolveThemeColor(
+                com.google.android.material.R.attr.colorOutline, 0xFF777777);
+        int onSurface = resolveThemeColor(
+                com.google.android.material.R.attr.colorOnSurface, 0xFFFFFFFF);
+
+        if (primary) {
+            button.setBackgroundTintList(ColorStateList.valueOf(primaryColor));
+            button.setTextColor(onPrimary);
+        } else {
+            button.setBackgroundTintList(ColorStateList.valueOf(surface));
+            button.setTextColor(onSurface);
+            button.setStrokeWidth(dp(1));
+            button.setStrokeColor(ColorStateList.valueOf(outline));
+        }
+        return button;
+    }
+
+    private void showMessage(String message) {
+        reportContainer.removeAllViews();
+        addReportCard("APK Analyzer", message);
+    }
+
+    private void renderReport(String value) {
+        reportContainer.removeAllViews();
+        String[] lines = value.split("\\n", -1);
+        String heading = "APK Analysis";
+        StringBuilder body = new StringBuilder();
+
+        for (String line : lines) {
+            if (line.startsWith("========== ")
+                    && line.endsWith(" ==========")) {
+                if (body.length() > 0) {
+                    addReportCard(heading, body.toString().trim());
+                    body.setLength(0);
+                }
+                heading = line.substring(11, line.length() - 11).trim();
+            } else {
+                body.append(line).append('\n');
+            }
+        }
+
+        if (body.length() > 0) {
+            addReportCard(heading, body.toString().trim());
+        }
+    }
+
+    private void addReportCard(String heading, String body) {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setRadius(dp(18));
+        card.setCardElevation(dp(1));
+        card.setUseCompatPadding(false);
+        card.setCardBackgroundColor(resolveThemeColor(
+                com.google.android.material.R.attr.colorSurface, 0xFF202027));
+        card.setStrokeWidth(dp(1));
+        card.setStrokeColor(ColorStateList.valueOf(resolveThemeColor(
+                com.google.android.material.R.attr.colorOutline, 0xFF777777)));
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(15), dp(16), dp(16));
+
+        TextView title = new TextView(this);
+        title.setText(heading);
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setTextColor(resolveThemeColor(
+                com.google.android.material.R.attr.colorPrimary, 0xFFBBA0FF));
+        content.addView(title);
+
+        TextView details = new TextView(this);
+        details.setText(body);
+        details.setTextSize(13);
+        details.setTextColor(resolveThemeColor(
+                com.google.android.material.R.attr.colorOnSurface, 0xFFFFFFFF));
+        details.setTextIsSelectable(true);
+        details.setLineSpacing(dp(3), 1.0f);
+
+        LinearLayout.LayoutParams detailParams =
+                new LinearLayout.LayoutParams(-1, -2);
+        detailParams.topMargin = dp(10);
+        content.addView(details, detailParams);
+        card.addView(content);
+
+        LinearLayout.LayoutParams cardParams =
+                new LinearLayout.LayoutParams(-1, -2);
+        cardParams.bottomMargin = dp(12);
+        reportContainer.addView(card, cardParams);
     }
 
     private int dp(float value) {
@@ -128,7 +245,7 @@ public class ApkAnalyzerActivity extends BaseAppCompatActivity {
         if (requestCode == REQUEST_APK) {
             Uri uri = data.getData();
 
-            resultView.setText("Reading APK file...");
+            showMessage("Reading APK file...");
             exportButton.setEnabled(false);
 
             new Thread(() -> {
@@ -139,13 +256,13 @@ public class ApkAnalyzerActivity extends BaseAppCompatActivity {
 
                     runOnUiThread(() -> {
                         report = result;
-                        resultView.setText(result);
+                        renderReport(result);
                         exportButton.setEnabled(true);
                     });
 
                 } catch (Exception e) {
                     runOnUiThread(() -> {
-                        resultView.setText(
+                        showMessage(
                                 "APK inspection failed:\n" + errorMessage(e)
                         );
                         exportButton.setEnabled(false);
