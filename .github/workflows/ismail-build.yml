@@ -81,17 +81,6 @@ jobs:
           java -version
           ./gradlew --version
 
-      - name: Diagnose APK Signing Source
-        run: |
-          echo "===== RUNNER COMMIT ====="
-          git rev-parse HEAD
-          echo "===== SOURCE FILE ====="
-          nl -ba app/src/main/java/com/besome/sketch/tools/AdvancedApkSigningActivity.java | sed -n '55,90p'
-          echo "===== onCreate DECLARATIONS ====="
-          grep -R -n -E "(protected|public) void onCreate" app/src/main/java/com/besome/sketch/tools/
-          echo "===== DUPLICATE SOURCE FILES ====="
-          find app/src -name 'AdvancedApkSigningActivity.java' -print
-
       - name: Compile Debug Java
         run: |
           chmod +x gradlew
