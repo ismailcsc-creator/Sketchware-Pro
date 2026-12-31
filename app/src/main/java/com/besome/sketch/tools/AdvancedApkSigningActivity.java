@@ -53,6 +53,9 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
     private File lastOutputApk;
     private File pendingExportFile;
 
+    private Uri selectedApkUri;
+    private Uri selectedKeystoreUri;
+
     private boolean busy = false;
 
     private TextView apkPathText;
@@ -473,10 +476,13 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
                         "selected-input.apk"
                 );
 
+                selectedApkUri = uri;
                 lastOutputApk = null;
 
-                apkPathText.setText(selectedApk.getAbsolutePath());
+                apkPathText.setText(selectedApkUri.toString());
+
                 appendLog("APK selected: " + selectedApk.getName());
+                appendLog("Original APK URI: " + selectedApkUri);
 
             } else if (requestCode == PICK_KEYSTORE) {
 
@@ -485,11 +491,14 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
                         "selected-keystore"
                 );
 
+                selectedKeystoreUri = uri;
+
                 keystorePathText.setText(
-                        selectedKeystore.getAbsolutePath()
+                        selectedKeystoreUri.toString()
                 );
 
                 appendLog("Keystore selected.");
+                appendLog("Original keystore URI: " + selectedKeystoreUri);
             }
 
         } catch (Exception e) {
