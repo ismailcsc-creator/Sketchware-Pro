@@ -232,15 +232,20 @@ public final class ApkSigningEngine {
 
         ApkVerifier.Builder builder = new ApkVerifier.Builder(apkFile);
 
+        boolean v4SignatureAvailable = false;
+
         if (idsigPath != null && !idsigPath.trim().isEmpty()) {
             File idsigFile = new File(idsigPath);
 
             if (idsigFile.isFile()) {
                 builder.setV4SignatureFile(idsigFile);
+                v4SignatureAvailable = true;
                 log(callback, "V4 IDSIG file supplied.");
             } else {
                 log(callback, "IDSIG file not found; checking APK schemes only.");
             }
+        } else {
+            log(callback, "No IDSIG supplied; V4 verification will be skipped.");
         }
 
         log(callback, "Verifying APK...");
@@ -262,8 +267,10 @@ public final class ApkSigningEngine {
         log(callback, "V3.1 verified: "
                 + result.isVerifiedUsingV31Scheme());
 
-        log(callback, "V4 verified: "
-                + result.isVerifiedUsingV4Scheme());
+        log(callback, "V4 verification: "
+                + (v4SignatureAvailable
+                ? String.valueOf(result.isVerifiedUsingV4Scheme())
+                : "NOT CHECKED (IDSIG unavailable)"));
 
         if (!result.getErrors().isEmpty()) {
             log(callback, "Verification errors:");

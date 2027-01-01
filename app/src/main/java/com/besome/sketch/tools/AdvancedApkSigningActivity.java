@@ -736,8 +736,11 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
 
                 final boolean verified = result.isVerified();
 
-                runOnUiThread(() -> {
+                if (verified) {
+                    logCertificateFingerprints(result);
+                }
 
+                runOnUiThread(() -> {
                     if (verified) {
                         appendLog("SUCCESS: APK verification PASSED.");
                         addHistory("Verified: " + target.getName());
@@ -748,10 +751,6 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
 
                     setBusy(false);
                 });
-
-                if (verified) {
-                    logCertificateFingerprints(result);
-                }
 
             } catch (Exception e) {
 
