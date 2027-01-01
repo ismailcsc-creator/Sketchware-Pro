@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - ismail-development
+      - ismail-next-development
   workflow_dispatch:
 
 permissions:
@@ -92,6 +93,56 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Verify release APK signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::Android SDK location is unavailable"
+            exit 1
+          fi
+
+          APKSIGNER="$SDK_ROOT/build-tools/37.0.0/apksigner"
+
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found: $APKSIGNER"
+            exit 1
+          fi
+
+          APK_DIR="app/build/outputs/apk/release"
+
+          if [ ! -d "$APK_DIR" ]; then
+            echo "::error::Release APK directory not found"
+            exit 1
+          fi
+
+          APK_COUNT=0
+
+          while IFS= read -r -d '' APK; do
+            APK_COUNT=$((APK_COUNT + 1))
+
+            echo "========================================"
+            echo "Verifying: $APK"
+            echo "========================================"
+
+            "$APKSIGNER" verify --verbose --print-certs "$APK"
+
+            echo "===== SHA-256 ====="
+            sha256sum "$APK"
+
+            echo "Signature verification PASSED: $APK"
+          done < <(find "$APK_DIR" -maxdepth 1 -type f -name '*.apk' -print0)
+
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "::error::No release APK files found"
+            exit 1
+          fi
+
+          echo "Verified $APK_COUNT release APK file(s)."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
