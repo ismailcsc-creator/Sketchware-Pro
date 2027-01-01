@@ -1,6 +1,9 @@
 package com.besome.sketch.tools;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -32,6 +35,9 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
+import java.security.interfaces.RSAKey;
+import java.security.interfaces.ECKey;
+import java.security.interfaces.DSAKey;
 import java.security.cert.X509Certificate;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -693,13 +699,12 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
     }
 
     private void startVerification() {
-
         if (busy) return;
 
         final File target =
                 lastOutputApk != null && lastOutputApk.isFile()
-                ? lastOutputApk
-                : selectedApk;
+                        ? lastOutputApk
+                        : selectedApk;
 
         if (target == null || !target.isFile()) {
             appendLog("ERROR: Select an APK to verify.");
@@ -718,27 +723,33 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
                 : null;
 
         setBusy(true);
-
         appendLog("Starting verification: " + target.getName());
 
         new Thread(() -> {
-
             try {
-
-                ApkVerifier.Result result =
-                        ApkSigningEngine.verify(
-                                target.getAbsolutePath(),
-                                idsigPath,
-                                message -> runOnUiThread(
-                                        () -> appendLog(message)
-                                )
-                        );
+                ApkVerifier.Result result = ApkSigningEngine.verify(
+                        target.getAbsolutePath(),
+                        idsigPath,
+                        message -> runOnUiThread(
+                                () -> appendLog(message)
+                        )
+                );
 
                 final boolean verified = result.isVerified();
+                String certificateReport = null;
+                String certificateError = null;
 
                 if (verified) {
-                    logCertificateFingerprints(result);
+                    try {
+                        certificateReport =
+                                buildCertificateReport(result, target);
+                    } catch (Exception e) {
+                        certificateError = e.getMessage();
+                    }
                 }
+
+                final String finalReport = certificateReport;
+                final String finalCertificateError = certificateError;
 
                 runOnUiThread(() -> {
                     if (verified) {
@@ -750,61 +761,156 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
                     }
 
                     setBusy(false);
+
+                    if (verified) {
+                        if (finalReport != null) {
+                            appendLog("Certificate information extracted.");
+                            showCertificateDialog(finalReport);
+                        } else if (finalCertificateError != null) {
+                            appendLog(
+                                    "Certificate report error: "
+                                            + finalCertificateError
+                            );
+                        } else {
+                            appendLog("No signer certificate available.");
+                        }
+                    }
                 });
 
             } catch (Exception e) {
-
                 runOnUiThread(() -> {
                     appendLog("VERIFICATION FAILED: " + e.getMessage());
                     setBusy(false);
                 });
-
             }
-
         }, "AdvancedApkVerification").start();
     }
 
-    private void logCertificateFingerprints(
-            ApkVerifier.Result result
-    ) {
+    private String buildCertificateReport(
+            ApkVerifier.Result result,
+            File target
+    ) throws Exception {
+        List<X509Certificate> certificates =
+                result.getSignerCertificates();
 
+        if (certificates == null || certificates.isEmpty()) {
+            return null;
+        }
+
+        StringBuilder report = new StringBuilder();
+
+        report.append("CERTIFICATE INFORMATION\n");
+        report.append("==============================\n");
+        report.append("APK: ")
+                .append(target.getName())
+                .append("\n");
+        report.append("Verification: PASSED\n\n");
+
+        SimpleDateFormat dateFormat =
+                new SimpleDateFormat(
+                        "yyyy-MM-dd HH:mm:ss z",
+                        Locale.getDefault()
+                );
+
+        Date now = new Date();
+
+        for (int i = 0; i < certificates.size(); i++) {
+            X509Certificate cert = certificates.get(i);
+
+            report.append("SIGNER ")
+                    .append(i + 1)
+                    .append("\n");
+            report.append("------------------------------\n");
+
+            report.append("Subject: ")
+                    .append(cert.getSubjectX500Principal().getName())
+                    .append("\n");
+
+            report.append("Issuer: ")
+                    .append(cert.getIssuerX500Principal().getName())
+                    .append("\n");
+
+            report.append("Serial number: ")
+                    .append(cert.getSerialNumber().toString(16).toUpperCase(Locale.US))
+                    .append("\n");
+
+            report.append("Signature algorithm: ")
+                    .append(cert.getSigAlgName())
+                    .append("\n");
+
+            report.append("Public key algorithm: ")
+                    .append(cert.getPublicKey().getAlgorithm())
+                    .append("\n");
+
+            report.append("Public key size: ")
+                    .append(getCertificateKeySize(cert))
+                    .append(" bits\n");
+
+            report.append("Valid from: ")
+                    .append(dateFormat.format(cert.getNotBefore()))
+                    .append("\n");
+
+            report.append("Valid until: ")
+                    .append(dateFormat.format(cert.getNotAfter()))
+                    .append("\n");
+
+            String validity;
+
+            if (now.before(cert.getNotBefore())) {
+                validity = "NOT YET VALID";
+            } else if (now.after(cert.getNotAfter())) {
+                validity = "EXPIRED";
+            } else {
+                validity = "CURRENTLY VALID";
+            }
+
+            report.append("Validity status: ")
+                    .append(validity)
+                    .append("\n");
+
+            report.append("MD5: ")
+                    .append(fingerprint(cert, "MD5"))
+                    .append("\n");
+
+            report.append("SHA-1: ")
+                    .append(fingerprint(cert, "SHA-1"))
+                    .append("\n");
+
+            report.append("SHA-256: ")
+                    .append(fingerprint(cert, "SHA-256"))
+                    .append("\n\n");
+        }
+
+        report.append("==============================\n");
+        report.append("MD5 and SHA-1 are legacy fingerprints.\n");
+        report.append("Use SHA-256 for modern certificate identification.\n");
+
+        return report.toString();
+    }
+
+    private int getCertificateKeySize(X509Certificate cert) {
         try {
+            java.security.PublicKey key = cert.getPublicKey();
 
-            List<X509Certificate> certificates =
-                    result.getSignerCertificates();
-
-            if (certificates == null || certificates.isEmpty()) {
-                runOnUiThread(() ->
-                        appendLog("No signer certificate available.")
-                );
-                return;
+            if (key instanceof RSAKey) {
+                return ((RSAKey) key).getModulus().bitLength();
             }
 
-            for (int i = 0; i < certificates.size(); i++) {
-
-                final X509Certificate certificate = certificates.get(i);
-
-                final String sha256 = fingerprint(
-                        certificate,
-                        "SHA-256"
-                );
-
-                final String sha1 = fingerprint(
-                        certificate,
-                        "SHA-1"
-                );
-
-                runOnUiThread(() -> {
-                    appendLog("Certificate SHA-256: " + sha256);
-                    appendLog("Certificate SHA-1: " + sha1);
-                });
+            if (key instanceof ECKey) {
+                return ((ECKey) key).getParams()
+                        .getCurve().getField().getFieldSize();
             }
+
+            if (key instanceof DSAKey) {
+                return ((DSAKey) key).getParams().getP().bitLength();
+            }
+
+            // Unknown key types: do not report encoded length
+            // as the cryptographic key size.
+            return 0;
 
         } catch (Exception e) {
-
-            runOnUiThread(() ->
-                    appendLog("Fingerprint error: " + e.getMessage())
-            );
+            return 0;
         }
     }
 
@@ -812,14 +918,12 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
             X509Certificate certificate,
             String algorithm
     ) throws Exception {
-
         MessageDigest digest = MessageDigest.getInstance(algorithm);
         byte[] bytes = digest.digest(certificate.getEncoded());
 
         StringBuilder result = new StringBuilder();
 
         for (byte value : bytes) {
-
             if (result.length() > 0) {
                 result.append(":");
             }
@@ -834,6 +938,50 @@ public class AdvancedApkSigningActivity extends BaseAppCompatActivity {
         }
 
         return result.toString();
+    }
+
+    private void showCertificateDialog(String report) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(backgroundColor);
+
+        TextView content = text(
+                report,
+                12,
+                primaryText,
+                false
+        );
+
+        content.setTextIsSelectable(true);
+        content.setPadding(
+                dp(14), dp(14), dp(14), dp(14)
+        );
+
+        scroll.addView(content);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Certificate Details")
+                .setView(scroll)
+                .setPositiveButton("COPY REPORT", (d, which) -> {
+                    ClipboardManager clipboard =
+                            (ClipboardManager) getSystemService(
+                                    CLIPBOARD_SERVICE
+                            );
+
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(
+                                ClipData.newPlainText(
+                                        "APK Certificate Report",
+                                        report
+                                )
+                        );
+
+                        appendLog("Certificate report copied.");
+                    }
+                })
+                .setNegativeButton("CLOSE", null)
+                .create();
+
+        dialog.show();
     }
 
     private void inspectApk() {
