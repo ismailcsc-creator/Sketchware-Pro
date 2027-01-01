@@ -1,3 +1,4 @@
+
 import org.gradle.api.attributes.java.TargetJvmEnvironment
 
 def secrets = System.getenv("GOOGLE_SERVICES_JSON")
@@ -17,21 +18,34 @@ android {
     defaultConfig {
         applicationId = "pro.sketchware"
         namespace = "pro.sketchware"
-        //noinspection ExpiredTargetSdkVersion since we don't target getting Sketchware Pro on Google Play.
+
+        //noinspection ExpiredTargetSdkVersion
         targetSdk = 28
         minSdk = 26
+
         versionCode = 150
         versionName = "v7.2.1" // x-release-please-version
 
-        buildConfigField("String", "GIT_HASH", "\"${gitCommitHash}\"")
+        buildConfigField(
+                "String",
+                "GIT_HASH",
+                "\"${gitCommitHash}\""
+        )
 
-        buildConfigField("String", "SKETCHUB_API_KEY", "\"${System.getenv("SKETCHUB_API_KEY")}\"")
+        buildConfigField(
+                "String",
+                "SKETCHUB_API_KEY",
+                "\"${System.getenv("SKETCHUB_API_KEY")}\""
+        )
     }
 
     buildTypes {
         release {
-            minifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+minifyEnabled = false
+proguardFiles(
+        getDefaultProguardFile("proguard-android-optimize.txt"),
+        "proguard-rules.pro"
+)
             signingConfig = signingConfigs.debug
         }
     }
@@ -62,31 +76,47 @@ android {
         buildConfig = true
     }
 
-
     lint {
         checkReleaseBuilds = false
         abortOnError = false
     }
 
     configurations.implementation {
-        exclude group: 'javax.inject', module: 'javax.inject'
-        exclude group: "org.jetbrains.kotlin", module: "kotlin-scripting-compiler-embeddable"
-        exclude group: "org.jetbrains.kotlin", module: "kotlin-scripting-common"
-        exclude group: "org.jetbrains.kotlin", module: "kotlin-scripting-jvm"
-        exclude group: "org.jetbrains.kotlin", module: "kotlin-script-runtime"
+        exclude group: "javax.inject", module: "javax.inject"
+
+        exclude group: "org.jetbrains.kotlin",
+                module: "kotlin-scripting-compiler-embeddable"
+
+        exclude group: "org.jetbrains.kotlin",
+                module: "kotlin-scripting-common"
+
+        exclude group: "org.jetbrains.kotlin",
+                module: "kotlin-scripting-jvm"
+
+        exclude group: "org.jetbrains.kotlin",
+                module: "kotlin-script-runtime"
     }
 }
 
 configurations.configureEach { configuration ->
+
     if (!configuration.name.toLowerCase().contains("lint")) {
         configuration.exclude group: "xmlpull", module: "xmlpull"
         configuration.exclude group: "net.sf.kxml", module: "kxml2"
     }
-    // bundletool is compiled against guava-jre (where Predicate extends java.util.function.Predicate);
-    // without preferring jreRuntimeElements, guava-android wins and throws IncompatibleClassChangeError at runtime.
-    configuration.resolutionStrategy.force "com.google.guava:guava:33.6.0-jre"
-    configuration.resolutionStrategy.capabilitiesResolution.withCapability("com.google.guava:guava") {
-        def jre = candidates.find { it.variantName.startsWith("jre") }
+
+    // Prefer Guava JRE variant.
+    configuration.resolutionStrategy.force(
+            "com.google.guava:guava:33.6.0-jre"
+    )
+
+    configuration.resolutionStrategy.capabilitiesResolution
+            .withCapability("com.google.guava:guava") {
+
+        def jre = candidates.find {
+            it.variantName.startsWith("jre")
+        }
+
         if (jre != null) {
             select(jre)
         }
@@ -94,68 +124,108 @@ configurations.configureEach { configuration ->
 }
 
 dependencies {
-    implementation fileTree(dir: "libs", include: ["*.jar", "*.aar"])
 
+    // Local JAR and AAR libraries.
+    implementation fileTree(
+            dir: "libs",
+            include: ["*.jar", "*.aar"]
+    )
+
+    // UI.
     implementation libs.bundles.ui
 
+    // Images.
     implementation libs.bundles.image
 
+    // Sora editor.
     implementation platform(libs.sora.editor)
     implementation libs.bundles.editor.and.lang
 
+    // Coil.
     implementation libs.bundles.coil
 
+    // Bundletool and Android SDK tools.
     implementation libs.bundles.bundletool
+
     implementation(libs.sdklib) {
         exclude group: "com.intellij", module: "annotations"
     }
 
+    // Shrinker and APK tools.
     implementation libs.bundles.shrinker
     implementation libs.zipalign.java
     implementation libs.apksig
+
+    // Security and SVG.
     implementation libs.conscrypt.android
     implementation libs.androidsvg
 
+    // ASM and StringFog.
     implementation libs.asm
     implementation libs.stringfog.core
     implementation libs.stringfog.interface
     implementation libs.stringfog.xor
 
+    // JSON and cryptography.
     implementation libs.gson
     implementation libs.scpkix.jdk15on
 
+    // Markdown.
     implementation libs.markwon
 
+    // Networking.
     implementation libs.bundles.networking
 
+    // Java compiler.
     implementation libs.ecj
 
+    // Kotlin compiler.
     implementation libs.bundles.kotlin.compiler
     compileOnly libs.kotlin.compiler
 
+    // Dependency resolver.
     implementation libs.dependencyresolver
+
+    // File picker.
     implementation libs.filepicker
 
+    // Root and ADB.
     implementation libs.libsu
     implementation libs.libadb
+
+    // Insets.
     implementation libs.insetter
 
+    // Guava JRE.
     implementation("com.google.guava:guava:33.6.0-jre") {
         attributes {
-            attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
-                    objects.named(TargetJvmEnvironment, TargetJvmEnvironment.STANDARD_JVM))
+            attribute(
+                    TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                    objects.named(
+                            TargetJvmEnvironment,
+                            TargetJvmEnvironment.STANDARD_JVM
+                    )
+            )
         }
     }
 
+    // JavaParser.
     implementation(libs.javaparser.symbol.solver) {
         exclude group: "com.google.guava", module: "guava"
     }
 
+    // --------------------------------------------------
+    // Firebase Android SDK
+    // Versions are controlled by firebase-bom in
+    // gradle/libs.versions.toml.
+    // --------------------------------------------------
+
     implementation platform(libs.firebase.bom)
     implementation libs.bundles.firebase
 
+    // Java API desugaring.
     coreLibraryDesugaring libs.desugar.jdk.libs.nio
 }
 
+// Custom Gradle tasks.
 apply from: "$rootDir/gradle/custom-tasks.gradle"
-
