@@ -173,7 +173,7 @@ jobs:
           name: Sketchware-Pro-Release-APK
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
 
       - name: Remove Firebase configuration
         if: always()
