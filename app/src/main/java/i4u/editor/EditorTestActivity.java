@@ -37,27 +37,27 @@ public class EditorTestActivity extends AppCompatActivity {
 
         java.setOnClickListener(v -> openEditor(
             "Java Test",
-            "public class HelloWorld {\\n" +
-            "    public static void main(String[] args) {\\n" +
-            "        System.out.println(\\"Hello World\\");\\n" +
-            "    }\\n}",
+            "public class HelloWorld {\n" +
+            "    public static void main(String[] args) {\n" +
+            "        System.out.println(\"Hello World\");\n" +
+            "    }\n}",
             "java"
         ));
 
         xml.setOnClickListener(v -> openEditor(
             "XML Test",
-            "<LinearLayout\\n" +
-            "    xmlns:android=\\"http://schemas.android.com/apk/res/android\\"\\n" +
-            "    android:layout_width=\\"match_parent\\"\\n" +
-            "    android:layout_height=\\"match_parent\\">\\n" +
+            "<LinearLayout\n" +
+            "    xmlns:android=\"http://schemas.android.com/apk/res/android\"\n" +
+            "    android:layout_width=\"match_parent\"\n" +
+            "    android:layout_height=\"match_parent\">\n" +
             "</LinearLayout>",
             "xml"
         ));
 
         kotlin.setOnClickListener(v -> openEditor(
             "Kotlin Test",
-            "fun main() {\\n" +
-            "    println(\\"Hello Kotlin\\")\\n" +
+            "fun main() {\n" +
+            "    println(\"Hello Kotlin\")\n" +
             "}",
             "kotlin"
         ));
