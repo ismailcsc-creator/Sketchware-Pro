@@ -38,12 +38,18 @@
             android:label="@string/title_activity_icon_creator"
             android:theme="@style/Theme.SketchwarePro" />
 
+        <activity
+            android:name="i4u.editor.CodeEditorActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize"
+            android:windowSoftInputMode="adjustResize" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.provider"
             android:exported="false"
             android:grantUriPermissions="true">
-            <meta-data
+        <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/provider_paths" />
         </provider>
