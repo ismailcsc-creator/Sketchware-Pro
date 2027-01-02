@@ -1,6 +1,10 @@
 package com.besome.sketch.common;
 
 import android.os.Bundle;
+import android.widget.Toast;
+import android.content.Context;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -56,6 +60,7 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
         configureEditor();
 
         binding.changeFontSize.setOnClickListener(v -> showChangeFontSizeDialog());
+        binding.copySource.setOnClickListener(v -> copyCurrentSource());
 
         binding.filesListSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
@@ -108,6 +113,25 @@ public class SrcViewerActivity extends BaseAppCompatActivity {
                 // May occur if the activity is killed
             }
         }).start();
+    }
+
+    private void copyCurrentSource() {
+        String source = binding.editor.getText().toString();
+
+        if (source.trim().isEmpty()) {
+            Toast.makeText(this, "No source code to copy", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        ClipboardManager clipboard =
+                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(
+                    ClipData.newPlainText(currentFileName, source)
+            );
+            Toast.makeText(this, "Source code copied", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void configureEditor() {
